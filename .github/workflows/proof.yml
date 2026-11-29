@@ -9,17 +9,19 @@ jobs:
   deeplink-proof:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+
       - name: Enable KVM (hardware acceleration)
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger || true
-          ls -la /dev/kvm || echo "no kvm - will fall back to software emulation"
+          ls -la /dev/kvm || echo "no kvm - software emulation"
 
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq android-tools-adb unzip > /dev/null
-          mkdir -p "$ANDROID_HOME/licenses" 2>/dev/null || true
+          sudo apt-get install -y -qq android-tools-adb > /dev/null
           yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Download Foundation's public Envoy APK from F-Droid
@@ -30,7 +32,7 @@ jobs:
           ls -la envoy.apk
           test "$(stat -c%s envoy.apk)" -gt 50000000
 
-      - name: Boot emulator (Android 16, arm64 via KVM if available)
+      - name: Boot emulator and run the deep-link probes
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -39,12 +41,59 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           disable-animations: true
-          script: /home/runner/work/envoy-deeplink-proof/envoy-deeplink-proof/probe.sh
+          script: |
+            set +e
+            mkdir -p probe-results
+            cd "$GITHUB_WORKSPACE"
+            adb wait-for-device
+            for i in $(seq 1 60); do
+              [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+              sleep 3
+            done
+            echo "=== install ===" | tee probe-results/install.log
+            adb install -r -t envoy.apk >> probe-results/install.log 2>&1
+            adb shell dumpsys package com.foundationdevices.envoy | grep -E 'versionName|versionCode' | tee -a probe-results/install.log
+
+            probe () {
+              name="$1"; uri="$2"
+              echo "############################################################"
+              echo "### $name"
+              echo "### URI: $uri"
+              adb logcat -c
+              adb shell am start -a android.intent.action.VIEW -d "$uri" > probe-results/"$name".log 2>&1
+              sleep 8
+              adb logcat -d > probe-results/"$name".logcat 2>&1
+              adb exec-out screencap -p > probe-results/"$name".png 2>/dev/null
+              echo "--- launch result ---"; grep -E 'Starting|Error|Exception' probe-results/"$name".log | head -5
+              echo "--- param consumption ---"
+              grep -iE 'setupBle|requestedDeviceId|colorWay|deviceName|prime_repair|Invalid Prime Serial|onboard|bleId' probe-results/"$name".logcat | head -20
+              echo "--- resumed activity ---"
+              adb shell dumpsys activity activities 2>/dev/null | grep -iE 'mResumedActivity' | head -2
+            }
+
+            probe "01_valid_mac"     "envoy://pair?p=AA:BB:CC:DD:EE:FF"
+            probe "02_inject_o1_n"   "envoy://pair?p=AA:BB:CC:DD:EE:FF%26o=1%26n=ATTACKER-DEVICE"
+            probe "03_inject_c"      "envoy://pair?p=AA:BB:CC:DD:EE:FF%26c=99"
+            probe "04_inject_o1"     "envoy://pair?p=AA:BB:CC:DD:EE:FF%26o=1"
+            probe "05_invalid_p"     "envoy://pair?p=NOT-A-MAC"
+            probe "06_https_applink" "https://qr.foundation.xyz/?p=AA:BB:CC:DD:EE:FF%26o=1%26n=R2-D2"
+
+            echo "############################################################"
+            echo "=== summary ==="
+            for f in probe-results/*.logcat; do
+              printf '%-46s ' "$f"
+              if grep -qiE 'deviceName=(ATTACKER-DEVICE|R2-D2)|colorWay=99|prime_repair' "$f"; then echo ' <<<< CONSUMED'
+              elif grep -qiE 'Invalid Prime Serial' "$f"; then echo ' rejected-app-side'
+              elif grep -qiE 'setupBle' "$f"; then echo ' reached setupBle'
+              else echo ' no signal'; fi
+            done
 
       - name: Upload evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: deeplink-evidence
           path: |
             probe-results/*.log
+            probe-results/*.logcat
             probe-results/*.png
