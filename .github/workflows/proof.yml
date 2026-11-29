@@ -39,7 +39,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           disable-animations: true
-          script: ./probe.sh
+          script: /home/runner/work/envoy-deeplink-proof/envoy-deeplink-proof/probe.sh
 
       - name: Upload evidence
         uses: actions/upload-artifact@v4

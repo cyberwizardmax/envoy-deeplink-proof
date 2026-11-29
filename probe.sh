@@ -4,6 +4,9 @@
 # ADB is available and $ANDROID_HOME/bin is on PATH.
 
 set +e
+WORK="$(cd "$(dirname "$0")" && pwd)"
+cd "$WORK"
+APK="${APK:-$WORK/envoy.apk}"
 mkdir -p probe-results
 adb wait-for-device
 BOOT=0
@@ -15,7 +18,7 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 
 echo "=== install Envoy APK ===" | tee probe-results/install.log
-adb install -r -t envoy.apk >> probe-results/install.log 2>&1
+adb install -r -t "$APK" >> probe-results/install.log 2>&1
 adb shell pm list packages | grep foundationdevices >> probe-results/install.log
 adb shell dumpsys package com.foundationdevices.envoy | grep -E 'versionName|versionCode' >> probe-results/install.log
 
