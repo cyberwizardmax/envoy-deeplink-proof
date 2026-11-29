@@ -1,0 +1,49 @@
+name: Envoy deep-link parameter-injection proof
+
+# Purpose: prove (or disprove) that qr.foundation.xyz forwards attacker-controlled
+# query parameters into the Envoy app's Passport-Prime BLE pairing flow.
+# Runs Foundation's own publicly-published APK on a free cloud Android emulator.
+on: [workflow_dispatch]
+
+jobs:
+  deeplink-proof:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable KVM (hardware acceleration)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger || true
+          ls -la /dev/kvm || echo "no kvm - will fall back to software emulation"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq android-tools-adb unzip > /dev/null
+          mkdir -p "$ANDROID_HOME/licenses" 2>/dev/null || true
+          yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: Download Foundation's public Envoy APK from F-Droid
+        run: |
+          APK_URL=$(curl -sS -m 60 https://fdroid.foundation.xyz/index.xml | grep -oE 'https?://[^<]+com\.foundationdevices\.envoy_[0-9]+\.apk' | head -1)
+          echo "apk url: $APK_URL"
+          curl -sSL -m 600 -o envoy.apk "$APK_URL"
+          ls -la envoy.apk; test $(stat -c%s envoy.apk) -gt 50000000
+
+      - name: Boot emulator (Android 16, arm64 via KVM if available)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: aosp_atd
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          disable-animations: true
+          script: ./probe.sh
+
+      - name: Upload evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: deeplink-evidence
+          path: |
+            probe-results/*.log
+            probe-results/*.png
