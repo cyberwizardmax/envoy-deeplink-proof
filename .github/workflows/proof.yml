@@ -66,12 +66,22 @@ jobs:
             adb shell dumpsys activity activities 2>/dev/null | grep -iE 'mResumedActivity' | head -2
           }
 
-          probe "01_valid_mac"     "envoy://pair?p=AA:BB:CC:DD:EE:FF"
-          probe "02_inject_o1_n"   "envoy://pair?p=AA:BB:CC:DD:EE:FF%26o=1%26n=ATTACKER-DEVICE"
-          probe "03_inject_c"      "envoy://pair?p=AA:BB:CC:DD:EE:FF%26c=99"
-          probe "04_inject_o1"     "envoy://pair?p=AA:BB:CC:DD:EE:FF%26o=1"
-          probe "05_invalid_p"     "envoy://pair?p=NOT-A-MAC"
-          probe "06_https_applink" "https://qr.foundation.xyz/?p=AA:BB:CC:DD:EE:FF%26o=1%26n=R2-D2"
+          echo "=== warm-up: launch app normally, confirm it runs ===" | tee probe-results/warmup.log
+          adb logcat -c
+          adb shell monkey -p com.foundationdevices.envoy -c android.intent.category.LAUNCHER 1 >> probe-results/warmup.log 2>&1
+          sleep 20
+          adb shell dumpsys package com.foundationdevices.envoy | grep -E 'versionName' | tee -a probe-results/warmup.log
+          adb logcat -d | grep -iE 'flutter|libflutter|FATAL|AndroidRuntime' | head -10 | tee -a probe-results/warmup.log
+          adb exec-out screencap -p > probe-results/warmup.png 2>/dev/null
+          adb shell pm list packages | grep foundationdevices | tee -a probe-results/warmup.log
+
+          probe "01_root_p_valid"  "https://qr.foundation.xyz/?p=AA:BB:CC:DD:EE:FF"
+          probe "02_root_inject"   "https://qr.foundation.xyz/?p=AA:BB:CC:DD:EE:FF%26o=1%26n=ATTACKER-DEVICE"
+          probe "03_ble_route"     "https://qr.foundation.xyz/prime/bluetooth?p=AA:BB:CC:DD:EE:FF"
+          probe "04_ble_inject"    "https://qr.foundation.xyz/prime/bluetooth?p=AA:BB:CC:DD:EE:FF%26o=1%26n=R2-D2"
+          probe "05_ble_inject_c"  "https://qr.foundation.xyz/prime/bluetooth?p=AA:BB:CC:DD:EE:FF%26c=99"
+          probe "06_envoy_scheme"  "envoy://pair?p=AA:BB:CC:DD:EE:FF%26o=1%26n=SCHEME-INJECT"
+          probe "07_invalid_p"     "https://qr.foundation.xyz/prime/bluetooth?p=NOT-A-MAC"
 
           echo "############################################################"
           echo "=== summary ==="
@@ -89,9 +99,10 @@ jobs:
       - name: Boot emulator and run the deep-link probes
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 36
-          arch: x86_64
-          target: aosp_atd
+          api-level: 34
+          arch: arm64-v8a
+          target: google_apis
+          channel: stable
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           disable-animations: true
