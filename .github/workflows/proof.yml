@@ -32,8 +32,9 @@ jobs:
           APK_URL="https://fdroid.foundation.xyz/fdroid/repo/com.foundationdevices.envoy_2030839.apk"
           echo "apk url: $APK_URL"
           curl -sSL -m 900 -o "$GITHUB_WORKSPACE/envoy.apk" "$APK_URL"
-          ls -la envoy.apk
-          test "$(stat -c%s envoy.apk)" -gt 50000000
+          SZ=$(wc -c < envoy.apk | tr -d ' ')
+          echo "apk size: $SZ bytes"
+          test "$SZ" -gt 50000000
 
       - name: Write probe script
         shell: bash
