@@ -74,6 +74,10 @@ jobs:
           adb logcat -d | grep -iE 'flutter|libflutter|FATAL|AndroidRuntime' | head -10 | tee -a probe-results/warmup.log
           adb exec-out screencap -p > probe-results/warmup.png 2>/dev/null
           adb shell pm list packages | grep foundationdevices | tee -a probe-results/warmup.log
+          echo "--- ARM translation check ---" | tee -a probe-results/warmup.log
+          adb shell getprop | grep -iE 'dalvik.vm|native.bridge|houdini|ndk' | tee -a probe-results/warmup.log
+          echo "--- app native lib dir (arm64 present?) ---" | tee -a probe-results/warmup.log
+          adb shell ls -l /data/app/*/com.foundationdevices.envoy*/lib/ 2>/dev/null | tee -a probe-results/warmup.log
 
           probe "01_root_p_valid"  "https://qr.foundation.xyz/?p=AA:BB:CC:DD:EE:FF"
           probe "02_root_inject"   "https://qr.foundation.xyz/?p=AA:BB:CC:DD:EE:FF%26o=1%26n=ATTACKER-DEVICE"
@@ -100,7 +104,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          arch: arm64-v8a
+          arch: x86_64
           target: google_apis
           channel: stable
           force-avd-creation: true
