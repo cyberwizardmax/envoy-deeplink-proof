@@ -17,9 +17,15 @@ jobs:
 
       - name: Install tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq android-tools-adb > /dev/null
-          yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          if command -v apt-get > /dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq android-tools-adb > /dev/null
+          else
+            brew install --cask android-platform-tools > /dev/null 2>&1 || true
+            export PATH="$PATH:/usr/local/share/android-commandlinetools/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
+          fi
+          ls "$ANDROID_HOME/platform-tools/adb" || ls /usr/local/bin/adb || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Download Foundation's public Envoy APK from F-Droid
         run: |
